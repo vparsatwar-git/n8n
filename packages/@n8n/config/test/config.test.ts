@@ -630,6 +630,7 @@ describe('GlobalConfig', () => {
 			tracesEnabled: true,
 			slowEvaluationThresholdMs: 50,
 			tracesSampleRate: 0.0,
+			skipWebhookIsolate: true,
 		},
 		instanceSettingsLoader: {
 			ownerManagedByEnv: false,
