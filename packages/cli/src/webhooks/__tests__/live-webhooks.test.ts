@@ -790,6 +790,7 @@ describe('LiveWebhooks', () => {
 				webhooks: [
 					{
 						name: 'default',
+						httpMethod: 'POST',
 						path: '={{$parameter["path"]}}',
 						// No `resolve` entry for this one
 						responseCode: '={{(function (p) { return p.responseCode; })($parameter)}}',

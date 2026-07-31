@@ -1172,6 +1172,8 @@ describe('executeWebhook credential-status gate', () => {
 			expression: {
 				getSimpleParameterValue: vi.fn().mockReturnValue('onReceived'),
 				getComplexParameterValue: vi.fn().mockReturnValue('firstEntryJson'),
+				getWebhookDescriptionValue: vi.fn().mockReturnValue('onReceived'),
+				getComplexWebhookDescriptionValue: vi.fn().mockReturnValue('firstEntryJson'),
 			},
 		});
 

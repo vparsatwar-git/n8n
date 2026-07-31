@@ -130,6 +130,8 @@ describe('Webhook Helper Functions', () => {
 
 			expression.getWebhookDescriptionValue.mockImplementation((_node, description, field) => {
 				const parameterValue = description[field];
+				// the only object-valued field is `resolve`, which is never read as a value
+				if (typeof parameterValue === 'object') return undefined;
 				if (parameterValue === 'webhook') return webhookPath;
 				return parameterValue;
 			});
