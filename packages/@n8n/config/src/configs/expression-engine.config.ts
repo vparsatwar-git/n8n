@@ -61,4 +61,12 @@ export class ExpressionEngineConfig {
 	/** If set, scale the pool to 0 warm isolates after this many seconds with no acquire. */
 	@Env('N8N_EXPRESSION_ENGINE_IDLE_TIMEOUT')
 	idleTimeout?: number;
+
+	/**
+	 * Whether a production webhook request may skip acquiring an isolate when
+	 * its trigger provably evaluates no expression in the node's
+	 * parameters.
+	 */
+	@Env('N8N_EXPRESSION_ENGINE_SKIP_WEBHOOK_ISOLATE')
+	skipWebhookIsolate: boolean = true;
 }
