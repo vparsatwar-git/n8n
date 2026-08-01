@@ -6,15 +6,15 @@ import type {
 	INodeExecutionData,
 	INodeParameterResourceLocator,
 	INodeParameters,
-	IWebhookDescription,
 	IWorkflowDataProxyAdditionalKeys,
+	NativeParameterResolvers,
 	NodeParameterValue,
 	NodeParameterValueType,
 	WorkflowExecuteMode,
 } from './interfaces';
+import { resolveNativeParameterValue } from './node-parameters/native-parameter-resolution';
 import type { IRunExecutionData } from './run-execution-data/run-execution-data';
 import { createEmptyRunExecutionData } from './run-execution-data-factory';
-import { resolveWebhookDescriptionValue } from './webhook-description-resolution';
 import type { Workflow } from './workflow';
 import { WorkflowDataProxy } from './workflow-data-proxy';
 
@@ -187,6 +187,9 @@ export class WorkflowExpression {
 
 	/**
 	 * Resolves value of parameter. But does not work for workflow-data.
+	 *
+	 * `nativeResolver` is the value's engine-free equivalent, for a template the
+	 * matcher cannot read on its own — see {@link NativeParameterResolvers}.
 	 */
 	getSimpleParameterValue(
 		node: INode,
@@ -195,10 +198,14 @@ export class WorkflowExpression {
 		additionalKeys: IWorkflowDataProxyAdditionalKeys,
 		executeData?: IExecuteData,
 		defaultValue?: boolean | number | string | unknown[],
+		nativeResolver?: NativeParameterResolvers[string],
 	): boolean | number | string | undefined | unknown[] {
 		if (parameterValue === undefined) {
 			return defaultValue;
 		}
+
+		const native = resolveNativeParameterValue(node, parameterValue, nativeResolver);
+		if (native.resolved) return native.value as boolean | number | string | undefined | unknown[];
 
 		const runIndex = 0;
 		const itemIndex = 0;
@@ -219,65 +226,10 @@ export class WorkflowExpression {
 	}
 
 	/**
-	 * Resolves a `webhookDescription` field, natively when possible.
-	 *
-	 * Description templates depend only on `$parameter`, so for a node with
-	 * static parameters they can be resolved without the expression engine —
-	 * which is what lets the webhook phase run without acquiring an isolate.
-	 * Anything not natively resolvable falls through to
-	 * `getSimpleParameterValue` unchanged.
-	 */
-	getWebhookDescriptionValue(
-		node: INode,
-		webhookDescription: IWebhookDescription,
-		field: string,
-		mode: WorkflowExecuteMode,
-		additionalKeys: IWorkflowDataProxyAdditionalKeys,
-		executeData?: IExecuteData,
-		defaultValue?: boolean | number | string | unknown[],
-	): boolean | number | string | undefined | unknown[] {
-		const native = resolveWebhookDescriptionValue(node, webhookDescription, field);
-		if (native.resolved) {
-			return native.value as boolean | number | string | undefined | unknown[];
-		}
-
-		return this.getSimpleParameterValue(
-			node,
-			webhookDescription[field] as string | boolean | undefined,
-			mode,
-			additionalKeys,
-			executeData,
-			defaultValue,
-		);
-	}
-
-	/**
-	 * Complex-value variant of `getWebhookDescriptionValue` — see there.
-	 */
-	getComplexWebhookDescriptionValue(
-		node: INode,
-		webhookDescription: IWebhookDescription,
-		field: string,
-		mode: WorkflowExecuteMode,
-		additionalKeys: IWorkflowDataProxyAdditionalKeys,
-		executeData?: IExecuteData,
-		defaultValue: NodeParameterValueType | undefined = undefined,
-	): NodeParameterValueType | undefined {
-		const native = resolveWebhookDescriptionValue(node, webhookDescription, field);
-		if (native.resolved) return native.value as NodeParameterValueType | undefined;
-
-		return this.getComplexParameterValue(
-			node,
-			webhookDescription[field] as NodeParameterValue,
-			mode,
-			additionalKeys,
-			executeData,
-			defaultValue,
-		);
-	}
-
-	/**
 	 * Resolves value of complex parameter. But does not work for workflow-data.
+	 *
+	 * `nativeResolver` is the value's engine-free equivalent, for a template the
+	 * matcher cannot read on its own — see {@link NativeParameterResolvers}.
 	 */
 	getComplexParameterValue(
 		node: INode,
@@ -287,10 +239,14 @@ export class WorkflowExpression {
 		executeData?: IExecuteData,
 		defaultValue: NodeParameterValueType | undefined = undefined,
 		selfData = {},
+		nativeResolver?: NativeParameterResolvers[string],
 	): NodeParameterValueType | undefined {
 		if (parameterValue === undefined) {
 			return defaultValue;
 		}
+
+		const native = resolveNativeParameterValue(node, parameterValue, nativeResolver);
+		if (native.resolved) return native.value as NodeParameterValueType | undefined;
 
 		const runIndex = 0;
 		const itemIndex = 0;

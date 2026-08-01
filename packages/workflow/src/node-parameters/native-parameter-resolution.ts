@@ -12,9 +12,13 @@
  * `node.parameters.a.b`, and templates of this shape can be resolved without
  * an expression engine (and, under `N8N_EXPRESSION_ENGINE=vm`, without an
  * isolate).
+ *
+ * A template of any other shape — the idiom that inlines a whole function body,
+ * for one — is only resolvable if the description declares its native
+ * equivalent; see {@link NativeParameterResolvers}.
  */
 
-import type { INode, INodeParameters } from '../interfaces';
+import type { INode, INodeParameters, NativeParameterResolvers } from '../interfaces';
 import { isResourceLocatorValue } from '../type-guards';
 
 /**
@@ -107,21 +111,62 @@ export type NativeResolution = { resolved: true; value: unknown } | { resolved: 
 const NOT_RESOLVED: NativeResolution = { resolved: false };
 
 /**
- * Resolves a template against a node's parameters without the expression
- * engine, when the template is a plain `$parameter` lookup and the node's
- * parameters are static. Returns `{ resolved: false }` otherwise — the caller
- * must then evaluate the template as before.
+ * Resolves a description value against a node's parameters without the
+ * expression engine — from `resolver`, if the description declares one for this
+ * value, otherwise from a plain `$parameter` template. Returns
+ * `{ resolved: false }` when the engine is still needed.
+ *
+ * Both routes read `node.parameters` directly, which only stands in for the
+ * `$parameter` proxy while the parameters are static.
  */
-export function resolveNativeParameterTemplate(
+export function resolveNativeParameterValue(
 	node: Pick<INode, 'parameters'>,
-	template: unknown,
+	value: unknown,
+	resolver?: NativeParameterResolvers[string],
 ): NativeResolution {
-	if (!nodeParametersAreStatic(node)) return NOT_RESOLVED;
+	if (resolver) {
+		if (!nodeParametersAreStatic(node)) return NOT_RESOLVED;
+		return { resolved: true, value: resolver(node.parameters) };
+	}
 
-	const match = matchParameterPathTemplate(template);
-	if (!match) return NOT_RESOLVED;
+	// Matched first: a regex over a short string is far cheaper than the deep
+	// scan, and rejects everything that is not one of these templates.
+	const match = matchParameterPathTemplate(value);
+	if (!match || !nodeParametersAreStatic(node)) return NOT_RESOLVED;
 
 	return { resolved: true, value: resolveParameterPathTemplate(match, node.parameters) };
+}
+
+/**
+ * Whether every value of a node description can be produced without the
+ * expression engine — natively, or because it is not an expression at all.
+ *
+ * Checked over all values, at any depth, rather than the subset a caller
+ * happens to read: a template added to a description later must not silently
+ * invalidate a caller that skipped acquiring an isolate on the strength of this.
+ */
+export function valuesAreNativelyResolvable(
+	values: object,
+	resolvers?: NativeParameterResolvers,
+): boolean {
+	return Object.entries(values).every(([field, value]) => {
+		if (resolvers?.[field]) return true;
+		return valueIsNativelyResolvable(value);
+	});
+}
+
+function valueIsNativelyResolvable(value: unknown): boolean {
+	if (typeof value === 'string') {
+		return !value.startsWith('=') || matchParameterPathTemplate(value) !== null;
+	}
+
+	if (Array.isArray(value)) return value.every(valueIsNativelyResolvable);
+
+	if (value !== null && typeof value === 'object') {
+		return Object.keys(value).every((key) => valueIsNativelyResolvable(Reflect.get(value, key)));
+	}
+
+	return true;
 }
 
 /**

@@ -4,21 +4,25 @@ import type {
 	INodeType,
 	INodeTypes,
 	IWebhookDescription,
-} from '../src/interfaces';
+} from '../../src/interfaces';
 import {
-	resolveWebhookDescriptionValue,
-	webhookDescriptionIsNativelyResolvable,
-} from '../src/webhook-description-resolution';
-import { Workflow } from '../src/workflow';
+	resolveNativeParameterValue,
+	valuesAreNativelyResolvable,
+} from '../../src/node-parameters/native-parameter-resolution';
+import { createEmptyRunExecutionData } from '../../src/run-execution-data-factory';
+import { Workflow } from '../../src/workflow';
 
-// Native (engine-free) resolution of `webhookDescription` fields, and its
-// parity with evaluating the same templates through the expression engine.
+// Native (engine-free) resolution of node-description templates, and its parity
+// with evaluating the same templates through the expression engine.
 //
 // Parity is the whole safety argument: `LiveWebhooks` skips acquiring an
 // isolate when a description resolves natively, so a native result that
 // differs from the engine's would silently change webhook behaviour. This file
 // runs under both vitest projects (legacy-engine and vm-engine, see
 // vitest.config.ts), so it pins native == legacy AND native == vm.
+//
+// The fixtures are webhook descriptions because that is the first consumer, but
+// nothing under test knows what a webhook is.
 
 const isVm = process.env.N8N_EXPRESSION_ENGINE === 'vm';
 
@@ -102,59 +106,50 @@ const description = (extra: Partial<IWebhookDescription> = {}): IWebhookDescript
 	...extra,
 });
 
-describe('webhookDescriptionIsNativelyResolvable', () => {
-	it('accepts plain values, plain $parameter templates and `resolve` entries', () => {
-		expect(
-			webhookDescriptionIsNativelyResolvable(
-				description({
-					// Needs the engine on its own, but has a native equivalent
-					responseCode: '={{(function (p) { return p.code; })($parameter)}}',
-					resolve: { responseCode: (p) => p.code as number },
-				}),
-			),
-		).toBe(true);
+describe('valuesAreNativelyResolvable over a description', () => {
+	it('accepts plain values, plain $parameter templates and declared resolvers', () => {
+		const withResolver = description({
+			// Needs the engine on its own, but has a native equivalent
+			responseCode: '={{(function (p) { return p.code; })($parameter)}}',
+			resolve: { responseCode: (p) => p.code as number },
+		});
+
+		expect(valuesAreNativelyResolvable(withResolver, withResolver.resolve)).toBe(true);
 	});
 
 	it('rejects a description with a template it cannot resolve', () => {
 		expect(
-			webhookDescriptionIsNativelyResolvable(
+			valuesAreNativelyResolvable(
 				description({ responseCode: '={{(function (p) { return p.code; })($parameter)}}' }),
 			),
 		).toBe(false);
 		// Reads request data, not just parameters
-		expect(webhookDescriptionIsNativelyResolvable(description({ path: '={{$json.body.p}}' }))).toBe(
-			false,
-		);
+		expect(valuesAreNativelyResolvable(description({ path: '={{$json.body.p}}' }))).toBe(false);
 	});
 });
 
-describe('resolveWebhookDescriptionValue', () => {
+describe('resolveNativeParameterValue over a description', () => {
 	const workflow = buildWorkflow({ path: 'my-path', options: {} });
 	const node = workflow.getNode('Webhook')!;
 
 	it('resolves a plain $parameter template', () => {
-		expect(resolveWebhookDescriptionValue(node, description(), 'path')).toEqual({
+		expect(resolveNativeParameterValue(node, description().path)).toEqual({
 			resolved: true,
 			value: 'my-path',
 		});
 	});
 
-	it('prefers a `resolve` entry over the template', () => {
-		const withResolver = description({
-			responseCode: '={{(function (p) { return 1; })($parameter)}}',
-			resolve: { responseCode: () => 418 },
-		});
-		expect(resolveWebhookDescriptionValue(node, withResolver, 'responseCode')).toEqual({
-			resolved: true,
-			value: 418,
-		});
+	it('uses a declared resolver in place of the template', () => {
+		expect(
+			resolveNativeParameterValue(node, '={{(function (p) { return 1; })($parameter)}}', () => 418),
+		).toEqual({ resolved: true, value: 418 });
 	});
 
 	it('declines for non-expression values, which need no isolate anyway', () => {
-		expect(resolveWebhookDescriptionValue(node, description(), 'isFullPath')).toEqual({
+		expect(resolveNativeParameterValue(node, description().isFullPath)).toEqual({
 			resolved: false,
 		});
-		expect(resolveWebhookDescriptionValue(node, description(), 'restartWebhook')).toEqual({
+		expect(resolveNativeParameterValue(node, description().restartWebhook)).toEqual({
 			resolved: false,
 		});
 	});
@@ -163,16 +158,12 @@ describe('resolveWebhookDescriptionValue', () => {
 		const dynamic = buildWorkflow({ path: 'my-path', options: { onlyRunIf: '={{ true }}' } });
 		const dynamicNode = dynamic.getNode('Webhook')!;
 
-		expect(resolveWebhookDescriptionValue(dynamicNode, description(), 'path')).toEqual({
+		expect(resolveNativeParameterValue(dynamicNode, description().path)).toEqual({
 			resolved: false,
 		});
-		expect(
-			resolveWebhookDescriptionValue(
-				dynamicNode,
-				description({ resolve: { path: () => 'native' } }),
-				'path',
-			),
-		).toEqual({ resolved: false });
+		expect(resolveNativeParameterValue(dynamicNode, description().path, () => 'native')).toEqual({
+			resolved: false,
+		});
 	});
 });
 
@@ -221,8 +212,8 @@ describe('native resolution matches the expression engine', () => {
 		'inlinedFunction',
 	];
 
-	// Same shape as the real description, including the two fields whose
-	// templates inline a function body and are backed by `resolve`.
+	// Same shape as the real description, including a field whose template
+	// inlines a function body and is backed by a resolver.
 	const inlinedFunction = (parameters: INodeParameters) =>
 		(parameters.responseCode as number | undefined) ??
 		((parameters.options as INodeParameters | undefined)?.noResponseBody ? 204 : 200);
@@ -241,7 +232,7 @@ describe('native resolution matches the expression engine', () => {
 	};
 
 	it('resolves every field natively', () => {
-		expect(webhookDescriptionIsNativelyResolvable(fullDescription)).toBe(true);
+		expect(valuesAreNativelyResolvable(fullDescription, fullDescription.resolve)).toBe(true);
 	});
 
 	describe.each(parameterSets)('%s', (_name, parameters) => {
@@ -258,12 +249,23 @@ describe('native resolution matches the expression engine', () => {
 		});
 
 		test.each(fields)('%s', (field) => {
-			const native = resolveWebhookDescriptionValue(node, fullDescription, field);
+			const native = resolveNativeParameterValue(
+				node,
+				fullDescription[field],
+				fullDescription.resolve?.[field],
+			);
 			expect(native.resolved).toBe(true);
 
-			const viaEngine = workflow.expression.getSimpleParameterValue(
-				node,
+			// Deliberately not `getSimpleParameterValue`, which now takes the same
+			// native path and would compare the value against itself.
+			const viaEngine = workflow.expression.resolveSimpleParameterValue(
 				fullDescription[field] as string,
+				{},
+				createEmptyRunExecutionData(),
+				0,
+				0,
+				node.name,
+				[],
 				'internal',
 				{},
 			);
@@ -278,29 +280,31 @@ describe('resolution without an acquired isolate', () => {
 	const node = workflow.getNode('Webhook')!;
 
 	// No `acquireIsolate()` anywhere in this suite — the point of the feature.
-	it('resolves description fields natively', () => {
+	it('resolves description templates through getSimpleParameterValue', () => {
 		expect(
-			workflow.expression.getWebhookDescriptionValue(node, description(), 'path', 'internal', {}),
+			workflow.expression.getSimpleParameterValue(node, description().path, 'internal', {}),
 		).toBe('hook');
-		expect(
-			workflow.expression.getComplexWebhookDescriptionValue(
-				node,
-				description({
-					responseHeaders: '={{$parameter["options"]["responseHeaders"]}}',
-				}),
-				'responseHeaders',
-				'internal',
-				{},
-			),
-		).toBeUndefined();
 	});
 
-	it('falls back to the default for a field the description does not define', () => {
+	it('resolves a template with a declared resolver', () => {
 		expect(
-			workflow.expression.getWebhookDescriptionValue(
+			workflow.expression.getSimpleParameterValue(
 				node,
-				description(),
-				'restartWebhook',
+				'={{(function (p) { return p.path; })($parameter)}}',
+				'internal',
+				{},
+				undefined,
+				undefined,
+				(parameters) => parameters.path as string,
+			),
+		).toBe('hook');
+	});
+
+	it('falls back to the default for a value the description does not define', () => {
+		expect(
+			workflow.expression.getSimpleParameterValue(
+				node,
+				description().restartWebhook,
 				'internal',
 				{},
 				undefined,
@@ -309,9 +313,12 @@ describe('resolution without an acquired isolate', () => {
 		).toBe(false);
 	});
 
-	it.runIf(isVm)('the same templates need an isolate through the engine', () => {
+	it.runIf(isVm)('needs an isolate once a node parameter is an expression', () => {
+		const dynamic = buildWorkflow({ path: 'hook', options: { onlyRunIf: '={{ true }}' } });
+		const dynamicNode = dynamic.getNode('Webhook')!;
+
 		expect(() =>
-			workflow.expression.getSimpleParameterValue(node, '={{$parameter["path"]}}', 'internal', {}),
+			dynamic.expression.getSimpleParameterValue(dynamicNode, description().path, 'internal', {}),
 		).toThrow();
 	});
 });

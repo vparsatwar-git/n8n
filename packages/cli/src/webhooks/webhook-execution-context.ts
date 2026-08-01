@@ -5,8 +5,16 @@ import type {
 	Workflow,
 	WorkflowExecuteMode,
 	IExecuteData,
+	IWebhookDescription,
 	NodeParameterValueType,
 } from 'n8n-workflow';
+
+/**
+ * Narrows a description entry to an evaluatable value: the only object-valued
+ * entry is `resolve`, the map of native equivalents, which is never one.
+ */
+const descriptionValue = (value: IWebhookDescription[string]) =>
+	typeof value === 'object' ? undefined : value;
 
 /**
  * A helper class that holds the context for the webhook execution.
@@ -22,42 +30,41 @@ export class WebhookExecutionContext {
 	) {}
 
 	/**
-	 * Resolves a simple field of the webhook description — natively where
-	 * possible, see `WorkflowExpression.getWebhookDescriptionValue`.
+	 * Evaluates a simple expression from the webhook description.
 	 */
 	evaluateSimpleWebhookDescriptionExpression<T extends boolean | number | string | unknown[]>(
-		propertyName: string,
+		propertyName: keyof IWebhookDescription,
 		executeData?: IExecuteData,
 		defaultValue?: T,
 	): T | undefined {
-		return this.workflow.expression.getWebhookDescriptionValue(
+		return this.workflow.expression.getSimpleParameterValue(
 			this.workflowStartNode,
-			this.webhookData.webhookDescription,
-			propertyName,
+			descriptionValue(this.webhookData.webhookDescription[propertyName]),
 			this.executionMode,
 			this.additionalKeys,
 			executeData,
 			defaultValue,
+			this.webhookData.webhookDescription.resolve?.[propertyName],
 		) as T | undefined;
 	}
 
 	/**
-	 * Resolves a complex field of the webhook description — natively where
-	 * possible, see `WorkflowExpression.getComplexWebhookDescriptionValue`.
+	 * Evaluates a complex expression from the webhook description.
 	 */
 	evaluateComplexWebhookDescriptionExpression<T extends NodeParameterValueType>(
-		propertyName: string,
+		propertyName: keyof IWebhookDescription,
 		executeData?: IExecuteData,
 		defaultValue?: T,
 	): T | undefined {
-		return this.workflow.expression.getComplexWebhookDescriptionValue(
+		return this.workflow.expression.getComplexParameterValue(
 			this.workflowStartNode,
-			this.webhookData.webhookDescription,
-			propertyName,
+			descriptionValue(this.webhookData.webhookDescription[propertyName]),
 			this.executionMode,
 			this.additionalKeys,
 			executeData,
 			defaultValue,
+			{},
+			this.webhookData.webhookDescription.resolve?.[propertyName],
 		) as T | undefined;
 	}
 }

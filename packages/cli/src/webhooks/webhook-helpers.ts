@@ -49,7 +49,6 @@ import {
 	MICROSOFT_AGENT365_TRIGGER_NODE_TYPE,
 	NodeOperationError,
 	OperationalError,
-	resolveNativeParameterTemplate,
 	tryToParseUrl,
 	UnexpectedError,
 	WAIT_NODE_TYPE,
@@ -544,14 +543,7 @@ export async function executeWebhook(
 		responsePropertyName,
 		responseContentType,
 		responseBinaryPropertyName,
-	} = evaluateResponseOptions(
-		workflowStartNode,
-		workflow,
-		req,
-		webhookData,
-		executionMode,
-		additionalKeys,
-	);
+	} = evaluateResponseOptions(context, req);
 
 	if (
 		!['onReceived', 'lastNode', 'responseNode', 'formPage', 'streaming', 'hostedChat'].includes(
@@ -1138,77 +1130,44 @@ export async function executeWebhook(
 /**
  * Evaluates the response mode, code and data for a webhook node
  */
-function evaluateResponseOptions(
-	workflowStartNode: INode,
-	workflow: Workflow,
-	req: WebhookRequest,
-	webhookData: IWebhookData,
-	executionMode: WorkflowExecuteMode,
-	additionalKeys: IWorkflowDataProxyAdditionalKeys,
-) {
+function evaluateResponseOptions(context: WebhookExecutionContext, req: WebhookRequest) {
+	const { workflow, workflowStartNode } = context;
+
 	//check if response mode should be set automatically, e.g. multipage form
 	const responseMode =
 		autoDetectResponseMode(workflowStartNode, workflow, req.method) ??
-		(workflow.expression.getWebhookDescriptionValue(
-			workflowStartNode,
-			webhookData.webhookDescription,
+		context.evaluateSimpleWebhookDescriptionExpression<WebhookResponseMode>(
 			'responseMode',
-			executionMode,
-			additionalKeys,
 			undefined,
 			'onReceived',
-		) as WebhookResponseMode);
+		)!;
 
-	const responseCode = workflow.expression.getWebhookDescriptionValue(
-		workflowStartNode,
-		webhookData.webhookDescription,
+	const responseCode = context.evaluateSimpleWebhookDescriptionExpression<number>(
 		'responseCode',
-		executionMode,
-		additionalKeys,
 		undefined,
 		200,
-	) as number;
+	)!;
 
 	// This parameter is used for two different purposes:
 	// 1. as arbitrary string input defined in the workflow in the "respond immediately" mode,
 	// 2. as well as WebhookResponseData config in all the other modes
-	const responseData = workflow.expression.getComplexWebhookDescriptionValue(
-		workflowStartNode,
-		webhookData.webhookDescription,
-		'responseData',
-		executionMode,
-		additionalKeys,
-		undefined,
-		'firstEntryJson',
-	) as WebhookResponseData | string | undefined;
+	const responseData = context.evaluateComplexWebhookDescriptionExpression<
+		WebhookResponseData | string
+	>('responseData', undefined, 'firstEntryJson');
 
 	// This is needed for backward compatibility, where only the first main output was checked for data.
 	// We want to keep existing behavior for webhooks, but change for chat triggers, where checking all main outputs makes more sense.
 	// We can unify the behavior in the next major release and get rid of this flag
 	const checkAllMainOutputs = workflowStartNode.type === CHAT_TRIGGER_NODE_TYPE;
 
-	const responsePropertyName = workflow.expression.getWebhookDescriptionValue(
-		workflowStartNode,
-		webhookData.webhookDescription,
-		'responsePropertyName',
-		executionMode,
-		additionalKeys,
-	) as string | undefined;
+	const responsePropertyName =
+		context.evaluateSimpleWebhookDescriptionExpression<string>('responsePropertyName');
 
-	const responseContentType = workflow.expression.getWebhookDescriptionValue(
-		workflowStartNode,
-		webhookData.webhookDescription,
-		'responseContentType',
-		executionMode,
-		additionalKeys,
-	) as string | undefined;
+	const responseContentType =
+		context.evaluateSimpleWebhookDescriptionExpression<string>('responseContentType');
 
-	const responseBinaryPropertyName = workflow.expression.getWebhookDescriptionValue(
-		workflowStartNode,
-		webhookData.webhookDescription,
+	const responseBinaryPropertyName = context.evaluateSimpleWebhookDescriptionExpression<string>(
 		'responseBinaryPropertyName',
-		executionMode,
-		additionalKeys,
 		undefined,
 		'data',
 	);
@@ -1223,9 +1182,6 @@ function evaluateResponseOptions(
 		responseBinaryPropertyName,
 	};
 }
-
-/** Only read for typeVersion 1 nodes, where the option still exists. */
-const BINARY_DATA_OPTION_TEMPLATE = '={{$parameter["options"]["binaryData"]}}';
 
 /**
  * Parses the request body (form, xml, json, form-urlencoded, etc.) if needed
@@ -1243,17 +1199,14 @@ async function parseRequestBody(
 	const nodeVersion = workflowStartNode.typeVersion;
 	if (nodeVersion === 1) {
 		// binaryData option is removed in versions higher than 1
-		const native = resolveNativeParameterTemplate(workflowStartNode, BINARY_DATA_OPTION_TEMPLATE);
-		binaryData = native.resolved
-			? (native.value as string | number | boolean | unknown[] | undefined)
-			: workflow.expression.getSimpleParameterValue(
-					workflowStartNode,
-					BINARY_DATA_OPTION_TEMPLATE,
-					executionMode,
-					additionalKeys,
-					undefined,
-					false,
-				);
+		binaryData = workflow.expression.getSimpleParameterValue(
+			workflowStartNode,
+			'={{$parameter["options"]["binaryData"]}}',
+			executionMode,
+			additionalKeys,
+			undefined,
+			false,
+		);
 	}
 
 	// if `Webhook` or `Wait` node, and binaryData is enabled, skip pre-parse the request-body

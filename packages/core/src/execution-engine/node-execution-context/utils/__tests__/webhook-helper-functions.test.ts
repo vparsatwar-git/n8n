@@ -128,10 +128,7 @@ describe('Webhook Helper Functions', () => {
 			nodeType.description.webhooks = [webhookDescription];
 			nodeTypes.getByNameAndVersion.mockReturnValueOnce(nodeType);
 
-			expression.getWebhookDescriptionValue.mockImplementation((_node, description, field) => {
-				const parameterValue = description[field];
-				// the only object-valued field is `resolve`, which is never read as a value
-				if (typeof parameterValue === 'object') return undefined;
+			expression.getSimpleParameterValue.mockImplementation((_node, parameterValue) => {
 				if (parameterValue === 'webhook') return webhookPath;
 				return parameterValue;
 			});
@@ -147,7 +144,7 @@ describe('Webhook Helper Functions', () => {
 			);
 
 			expect(result).toEqual(expected);
-			expect(expression.getWebhookDescriptionValue).toHaveBeenCalled();
+			expect(expression.getSimpleParameterValue).toHaveBeenCalled();
 		});
 	});
 
@@ -182,8 +179,8 @@ describe('Webhook Helper Functions', () => {
 			});
 			nodeType.description.webhooks = [webhookDescription];
 			nodeTypes.getByNameAndVersion.mockReturnValueOnce(nodeType);
-			expression.getWebhookDescriptionValue.mockImplementation((_node, description, field) =>
-				description[field] === 'mcp' ? 'mcp' : (description[field] as string),
+			expression.getSimpleParameterValue.mockImplementation((_node, parameterValue) =>
+				parameterValue === 'mcp' ? 'mcp' : parameterValue,
 			);
 
 			const result = getNodeWebhookUrl(

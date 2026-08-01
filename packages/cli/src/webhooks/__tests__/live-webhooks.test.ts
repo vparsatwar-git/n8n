@@ -803,6 +803,23 @@ describe('LiveWebhooks', () => {
 			expect(acquireIsolate).toHaveBeenCalled();
 		});
 
+		it('acquires when a webhook description nests a template it cannot resolve natively', async () => {
+			const request = setupMocks({
+				webhooks: [
+					{
+						name: 'default',
+						httpMethod: 'POST',
+						path: '={{$parameter["path"]}}',
+						responseHeaders: { entries: [{ name: 'x-a', value: '={{ $json.body.a }}' }] },
+					} as unknown as IWebhookDescription,
+				],
+			});
+
+			await liveWebhooks.executeWebhook(request, mock<Response>());
+
+			expect(acquireIsolate).toHaveBeenCalled();
+		});
+
 		it('acquires when the node type declares no webhooks', async () => {
 			const request = setupMocks({ webhooks: [] });
 

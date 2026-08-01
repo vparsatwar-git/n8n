@@ -2,9 +2,10 @@ import type { INode } from '../../src/interfaces';
 import {
 	matchParameterPathTemplate,
 	nodeParametersAreStatic,
-	resolveNativeParameterTemplate,
+	resolveNativeParameterValue,
 	resolveParameterPathTemplate,
-} from '../../src/node-parameters/parameter-path-template';
+	valuesAreNativelyResolvable,
+} from '../../src/node-parameters/native-parameter-resolution';
 
 const node = (parameters: INode['parameters']): Pick<INode, 'parameters'> => ({ parameters });
 
@@ -126,9 +127,9 @@ describe('nodeParametersAreStatic', () => {
 	});
 });
 
-describe('resolveNativeParameterTemplate', () => {
+describe('resolveNativeParameterValue', () => {
 	it('resolves a matching template on a static node', () => {
-		expect(resolveNativeParameterTemplate(node({ path: 'p' }), '={{$parameter["path"]}}')).toEqual({
+		expect(resolveNativeParameterValue(node({ path: 'p' }), '={{$parameter["path"]}}')).toEqual({
 			resolved: true,
 			value: 'p',
 		});
@@ -136,7 +137,7 @@ describe('resolveNativeParameterTemplate', () => {
 
 	it('declines when the node has any expression parameter', () => {
 		expect(
-			resolveNativeParameterTemplate(
+			resolveNativeParameterValue(
 				node({ path: 'p', other: '={{ $json.id }}' }),
 				'={{$parameter["path"]}}',
 			),
@@ -145,10 +146,57 @@ describe('resolveNativeParameterTemplate', () => {
 
 	it('declines when the template is not a plain parameter read', () => {
 		expect(
-			resolveNativeParameterTemplate(
-				node({ path: 'p' }),
-				'={{ $parameter["path"].toUpperCase() }}',
-			),
+			resolveNativeParameterValue(node({ path: 'p' }), '={{ $parameter["path"].toUpperCase() }}'),
 		).toEqual({ resolved: false });
+	});
+});
+
+describe('resolveNativeParameterValue with a declared resolver', () => {
+	const resolver = (parameters: INode['parameters']) => `${parameters.a}-${parameters.b}`;
+
+	it('uses the resolver in place of a template it cannot read', () => {
+		expect(
+			resolveNativeParameterValue(
+				node({ a: 1, b: 2 }),
+				'={{(function () {})($parameter)}}',
+				resolver,
+			),
+		).toEqual({ resolved: true, value: '1-2' });
+	});
+
+	it('declines when the node has any expression parameter', () => {
+		expect(
+			resolveNativeParameterValue(node({ a: 1, b: '={{ $json.b }}' }), 'anything', resolver),
+		).toEqual({ resolved: false });
+	});
+});
+
+describe('valuesAreNativelyResolvable', () => {
+	it('accepts values that are not expressions', () => {
+		expect(valuesAreNativelyResolvable({ name: 'default', isFullPath: true })).toBe(true);
+	});
+
+	it('accepts templates the matcher reads', () => {
+		expect(valuesAreNativelyResolvable({ path: '={{$parameter["path"]}}' })).toBe(true);
+	});
+
+	it('rejects a template the matcher cannot read', () => {
+		expect(valuesAreNativelyResolvable({ path: '={{ $parameter.path.trim() }}' })).toBe(false);
+	});
+
+	it('accepts a template the description declares a resolver for', () => {
+		const values = { responseCode: '={{(function () {})($parameter)}}' };
+		expect(valuesAreNativelyResolvable(values)).toBe(false);
+		expect(valuesAreNativelyResolvable(values, { responseCode: () => 200 })).toBe(true);
+	});
+
+	it('rejects an expression nested inside an object or array', () => {
+		expect(
+			valuesAreNativelyResolvable({ headers: { entries: [{ value: '={{ $json.x }}' }] } }),
+		).toBe(false);
+	});
+
+	it('ignores the resolver functions themselves', () => {
+		expect(valuesAreNativelyResolvable({ resolve: { responseCode: () => 200 } })).toBe(true);
 	});
 });

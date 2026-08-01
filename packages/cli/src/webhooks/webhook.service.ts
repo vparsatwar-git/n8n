@@ -332,10 +332,9 @@ export class WebhookService {
 				continue;
 			}
 
-			let nodeWebhookPath = workflow.expression.getWebhookDescriptionValue(
+			let nodeWebhookPath = workflow.expression.getSimpleParameterValue(
 				node,
-				webhookDescription,
-				'path',
+				webhookDescription.path,
 				mode,
 				{},
 			);
@@ -355,19 +354,17 @@ export class WebhookService {
 				nodeWebhookPath = nodeWebhookPath.slice(0, -1);
 			}
 
-			const isFullPath: boolean = workflow.expression.getWebhookDescriptionValue(
+			const isFullPath: boolean = workflow.expression.getSimpleParameterValue(
 				node,
-				webhookDescription,
-				'isFullPath',
+				webhookDescription.isFullPath,
 				'internal',
 				{},
 				undefined,
 				false,
 			) as boolean;
-			const restartWebhook: boolean = workflow.expression.getWebhookDescriptionValue(
+			const restartWebhook: boolean = workflow.expression.getSimpleParameterValue(
 				node,
-				webhookDescription,
-				'restartWebhook',
+				webhookDescription.restartWebhook,
 				'internal',
 				{},
 				undefined,
@@ -381,10 +378,9 @@ export class WebhookService {
 				restartWebhook,
 			);
 
-			const webhookMethods = workflow.expression.getWebhookDescriptionValue(
+			const webhookMethods = workflow.expression.getSimpleParameterValue(
 				node,
-				webhookDescription,
-				'httpMethod',
+				webhookDescription.httpMethod,
 				mode,
 				{},
 				undefined,

@@ -1,5 +1,5 @@
 import type { IDataObject, INodeParameters, INodeType, INodeTypes } from 'n8n-workflow';
-import { Workflow, webhookDescriptionIsNativelyResolvable } from 'n8n-workflow';
+import { Workflow, valuesAreNativelyResolvable } from 'n8n-workflow';
 
 import { defaultWebhookDescription } from '../description';
 import { Webhook } from '../Webhook.node';
@@ -17,8 +17,8 @@ import { Webhook } from '../Webhook.node';
 const webhookNode = new Webhook();
 
 const nodeTypes: INodeTypes = {
-	getByName: () => webhookNode as INodeType,
-	getByNameAndVersion: () => webhookNode as INodeType,
+	getByName: () => webhookNode as unknown as INodeType,
+	getByNameAndVersion: () => webhookNode as unknown as INodeType,
 	getKnownTypes: () => ({}) as IDataObject,
 };
 
@@ -48,7 +48,9 @@ describe('defaultWebhookDescription', () => {
 		// Guards the `LiveWebhooks` isolate skip: a field added here that neither
 		// is a plain `$parameter` read nor has a `resolve` entry makes this false,
 		// which costs performance but stays correct.
-		expect(webhookDescriptionIsNativelyResolvable(defaultWebhookDescription)).toBe(true);
+		expect(
+			valuesAreNativelyResolvable(defaultWebhookDescription, defaultWebhookDescription.resolve),
+		).toBe(true);
 	});
 
 	describe('resolve entries match their templates', () => {

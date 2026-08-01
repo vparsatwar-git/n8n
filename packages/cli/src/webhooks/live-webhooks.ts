@@ -8,7 +8,7 @@ import {
 	CHAT_TRIGGER_NODE_TYPE,
 	WEBHOOK_NODE_TYPE,
 	nodeParametersAreStatic,
-	webhookDescriptionIsNativelyResolvable,
+	valuesAreNativelyResolvable,
 } from 'n8n-workflow';
 import type { INode, IWebhookData, IHttpRequestMethods, IWorkflowBase } from 'n8n-workflow';
 
@@ -236,7 +236,7 @@ export class LiveWebhooks implements IWebhookManager {
 			?.description.webhooks;
 		if (!webhooks?.length) return true;
 
-		return !webhooks.every(webhookDescriptionIsNativelyResolvable);
+		return !webhooks.every((webhook) => valuesAreNativelyResolvable(webhook, webhook.resolve));
 	}
 
 	private async loadWebhookExecutionData(

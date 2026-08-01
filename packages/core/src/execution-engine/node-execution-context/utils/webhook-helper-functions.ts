@@ -51,19 +51,17 @@ export function getNodeWebhookUrl(
 		baseUrl = isTest === true ? additionalData.webhookTestBaseUrl : additionalData.webhookBaseUrl;
 	}
 
-	const path = workflow.expression.getWebhookDescriptionValue(
+	const path = workflow.expression.getSimpleParameterValue(
 		node,
-		webhookDescription,
-		'path',
+		webhookDescription.path,
 		mode,
 		additionalKeys,
 	);
 	if (path === undefined) return;
 
-	const isFullPath: boolean = workflow.expression.getWebhookDescriptionValue(
+	const isFullPath: boolean = workflow.expression.getSimpleParameterValue(
 		node,
-		webhookDescription,
-		'isFullPath',
+		webhookDescription.isFullPath,
 		mode,
 		additionalKeys,
 		undefined,
