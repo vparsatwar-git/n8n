@@ -101,3 +101,17 @@ export function parseMethodParam(value: string | null | undefined): string | und
 	const method = value?.trim().toUpperCase();
 	return method === '' ? undefined : method;
 }
+
+/**
+ * Mirrors `WebhookEntity.uniquePath`: the canonical resource path for a webhook
+ * trigger, with the `webhookId` prefixed back onto a dynamic path's template.
+ *
+ * `n8n-nodes-base.webhook` declares `isFullPath: true`, so `NodeHelpers.getNodeWebhookPath`
+ * stores the raw configured path on `IWebhookData.path` — e.g. `user/:id` — without the
+ * `webhookId` prefix that the *served* URL carries; `webhookId` rides as its own field
+ * instead. Test-webhook registrations carry the same `IWebhookData` shape, so the
+ * resolver for `/webhook-test/*` needs this same reconstruction.
+ */
+export function webhookUniquePath(webhook: { path: string; webhookId?: string }): string {
+	return webhook.path.includes(':') ? [webhook.webhookId, webhook.path].join('/') : webhook.path;
+}
